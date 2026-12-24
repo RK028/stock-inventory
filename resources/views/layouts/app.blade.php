@@ -35,6 +35,14 @@
                     <a class="nav-link {{ request()->routeIs('orders.create') ? 'active' : '' }}"
                        href="{{ route('orders.create') }}">New Order</a>
                 </li>
+                <li class="nav-item">
+                    <a class="nav-link {{ request()->routeIs('products.index') ? 'active' : '' }}"
+                       href="{{ route('products.index') }}">Products</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {{ request()->routeIs('products.create') ? 'active' : '' }}"
+                       href="{{ route('products.create') }}">Add Product</a>
+                </li>
             </ul>
         </div>
     </div>
