@@ -1,69 +1,67 @@
 <?php
 
-namespace App\Http\Controllers\Api;
+namespace App\Http\Controllers;
 
-use App\Http\Controllers\Controller;
-use App\Http\Resources\ProductResource;
+use App\Http\Requests\StoreProductRequest;
 use App\Models\Product;
-use Illuminate\Http\JsonResponse;
+use App\Models\StockMovement;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
 
+/**
+ * Web (Blade) screens for products: list and add.
+ */
 class ProductController extends Controller
 {
-    /**
-     * GET /api/products?search=rice&per_page=15&page=1
-     *
-     * All products, sorted by name and paginated.
-     * "search" matches the product name or code.
-     */
-    public function index(Request $request): JsonResponse
+    public function index(Request $request): View
     {
-        $validated = $request->validate([
-            'search' => ['nullable', 'string', 'max:100'],
-            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
-        ]);
-
-        $search = trim($validated['search'] ?? '');
+        $search = trim((string) $request->query('search', ''));
+        $stock = (string) $request->query('stock', '');
+        $threshold = Product::lowStockThreshold();
 
         $products = Product::query()
             ->when($search !== '', function ($query) use ($search) {
-                $query->where(function ($query) use ($search) {
-                    $query->where('name', 'like', "%{$search}%")
+                $query->where(function ($q) use ($search) {
+                    $q->where('name', 'like', "%{$search}%")
                         ->orWhere('code', 'like', "%{$search}%");
                 });
             })
+            ->when($stock === 'low', fn ($query) => $query->lowStock())
+            ->when($stock === 'out', fn ($query) => $query->where('stock_on_hand', '<=', 0))
             ->orderBy('name')
-            ->paginate($validated['per_page'] ?? 15)
+            ->paginate(15)
             ->withQueryString();
 
-        return ProductResource::collection($products)->response();
+        return view('products.index', compact('products', 'search', 'stock', 'threshold'));
     }
 
-    /**
-     * GET /api/products/low-stock?threshold=5
-     *
-     * Products whose stock is at or below the threshold (default: LOW_STOCK_THRESHOLD in .env), out-of-stock ones included,
-     * with the lowest stock first. Not paginated: it is a short re-order list.
-     */
-    public function lowStock(Request $request): JsonResponse
+    public function create(): View
     {
-        $validated = $request->validate([
-            'threshold' => ['nullable', 'integer', 'min:0', 'max:100000'],
-        ]);
+        return view('products.create');
+    }
 
-        $threshold = (int) ($validated['threshold'] ?? Product::lowStockThreshold());
+    public function store(StoreProductRequest $request): RedirectResponse
+    {
+        $product = DB::transaction(function () use ($request) {
+            $product = Product::create($request->validated());
 
-        $products = Product::lowStock($threshold)
-            ->orderBy('stock_on_hand')
-            ->orderBy('name')
-            ->get();
+            // Record the opening stock so the stock history starts from 0.
+            if ($product->stock_on_hand > 0) {
+                $product->stockMovements()->create([
+                    'movement_type' => StockMovement::TYPE_IN,
+                    'quantity' => $product->stock_on_hand,
+                    'stock_before' => 0,
+                    'stock_after' => $product->stock_on_hand,
+                ]);
+            }
 
-        return ProductResource::collection($products)
-            ->additional([
-                'threshold' => $threshold,
-                'count' => $products->count(),
-                'out_of_stock_count' => $products->where('stock_on_hand', '<=', 0)->count(),
-            ])
-            ->response();
+            return $product;
+        });
+
+        return redirect()
+            ->route('products.index')
+            ->with('success', "Product {$product->name} ({$product->code}) was added.");
     }
 }
