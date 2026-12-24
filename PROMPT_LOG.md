@@ -233,3 +233,15 @@ The web controller reuses the same request class and service as the API.
 > add promot log file
 
 **Result:** This file.
+
+## 25. Product list and add product (Blade)
+
+> view blade product list and add
+
+**Result:**
+- `/products`: a product list with search by name or code, a stock filter (all / low / out), stock status badges and pagination.
+- `/products/create`: an add product form (name, code, price, tax %, opening stock) with a live "price incl. tax" preview.
+- `StoreProductRequest` validates the form. The code must be unique and is saved in upper case.
+- Opening stock above 0 is saved as a stock "in" movement, in the same DB transaction.
+- Products and Add Product links in the navbar.
+- 6 feature tests.
