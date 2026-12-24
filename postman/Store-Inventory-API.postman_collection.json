@@ -1,0 +1,518 @@
+{
+  "info": {
+    "name": "Store Inventory API",
+    "description": "API for the Store Order & Inventory Management mini-system (Laravel 12).\n\n**Before running**\n1. `php artisan migrate:fresh --seed` (the requests use the seeded product IDs: 1 = Basmati Rice, 8 = Toothpaste, 10 = Biscuits (3 in stock), 11 = Soft Drink (out of stock)).\n2. `php artisan serve` and set `base_url` if your server is not on http://127.0.0.1:8000.\n\nRun the **Orders → Create order** request first: it saves the customer email and order id into collection variables used by later requests.\n\nAll error responses are JSON: 422 for validation errors (with an `errors` object) and 404 for unknown records.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "customer_email", "value": "ravi@example.com", "type": "string" },
+    { "key": "order_id", "value": "", "type": "string" }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('Response is JSON', function () {",
+          "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+          "});"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Orders",
+      "item": [
+        {
+          "name": "Create order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const json = pm.response.json();",
+                  "",
+                  "pm.test('Order has customer, items and totals', function () {",
+                  "    pm.expect(json.message).to.eql('Order created successfully.');",
+                  "    pm.expect(json.data.status).to.eql('pending');",
+                  "    pm.expect(json.data.customer.email).to.eql(pm.collectionVariables.get('customer_email').toLowerCase());",
+                  "    pm.expect(json.data.items).to.have.lengthOf(2);",
+                  "});",
+                  "",
+                  "pm.test('Grand total = subtotal + tax', function () {",
+                  "    const d = json.data;",
+                  "    pm.expect(Math.round((d.subtotal + d.tax_amount) * 100) / 100).to.eql(d.grand_total);",
+                  "});",
+                  "",
+                  "pm.test('Each line total = qty x price + tax', function () {",
+                  "    json.data.items.forEach(function (item) {",
+                  "        const amount = Math.round(item.quantity * item.unit_price * 100) / 100;",
+                  "        pm.expect(Math.round((amount + item.tax_amount) * 100) / 100).to.eql(item.line_total);",
+                  "    });",
+                  "});",
+                  "",
+                  "// Save for the other requests.",
+                  "pm.collectionVariables.set('order_id', json.data.id);",
+                  "pm.collectionVariables.set('customer_email', json.data.customer.email);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"customer_name\": \"Ravi Kumar\",\n    \"customer_email\": \"{{customer_email}}\",\n    \"items\": [\n        { \"product_id\": 1, \"quantity\": 2 },\n        { \"product_id\": 8, \"quantity\": 3 }\n    ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders"]
+            },
+            "description": "Creates an order in one database transaction: finds or creates the customer by email, checks and deducts stock, records stock movements and queues the confirmation email.\n\nOnly `customer_name`, `customer_email` and `items` (`product_id`, `quantity`) are accepted. Prices and tax always come from the products table."
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  { "key": "Accept", "value": "application/json" },
+                  { "key": "Content-Type", "value": "application/json" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"customer_name\": \"Ravi Kumar\",\n    \"customer_email\": \"ravi@example.com\",\n    \"items\": [\n        { \"product_id\": 1, \"quantity\": 2 },\n        { \"product_id\": 8, \"quantity\": 3 }\n    ]\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": { "raw": "{{base_url}}/api/orders", "host": ["{{base_url}}"], "path": ["api", "orders"] }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "body": "{\n    \"data\": {\n        \"id\": 1,\n        \"status\": \"pending\",\n        \"customer\": { \"id\": 21, \"name\": \"Ravi Kumar\", \"email\": \"ravi@example.com\" },\n        \"items\": [\n            { \"product_id\": 1, \"product_code\": \"PRD-00001\", \"product_name\": \"Basmati Rice 5kg\", \"quantity\": 2, \"unit_price\": 649, \"tax_percentage\": 5, \"tax_amount\": 64.9, \"line_total\": 1362.9 },\n            { \"product_id\": 8, \"product_code\": \"PRD-00008\", \"product_name\": \"Toothpaste 150g\", \"quantity\": 3, \"unit_price\": 98, \"tax_percentage\": 18, \"tax_amount\": 52.92, \"line_total\": 346.92 }\n        ],\n        \"subtotal\": 1592,\n        \"tax_amount\": 117.82,\n        \"grand_total\": 1709.82,\n        \"created_at\": \"2026-12-24T00:42:52+00:00\"\n    },\n    \"message\": \"Order created successfully.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Create order - validation errors (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "",
+                  "pm.test('Errors for name, email and quantity', function () {",
+                  "    const errors = pm.response.json().errors;",
+                  "    pm.expect(errors).to.have.property('customer_name');",
+                  "    pm.expect(errors).to.have.property('customer_email');",
+                  "    pm.expect(errors).to.have.property('items.0.quantity');",
+                  "    pm.expect(errors).to.have.property('items.1.product_id');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"customer_name\": \"\",\n    \"customer_email\": \"not-an-email\",\n    \"items\": [\n        { \"product_id\": 1, \"quantity\": 0 },\n        { \"product_id\": 999999, \"quantity\": 1 }\n    ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders"]
+            },
+            "description": "Missing name, invalid email, quantity below 1 and an unknown product. Returns 422 with one message per field."
+          },
+          "response": []
+        },
+        {
+          "name": "Create order - insufficient stock (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "",
+                  "pm.test('Stock error for each item that is short', function () {",
+                  "    const errors = pm.response.json().errors;",
+                  "    pm.expect(errors['items.0.quantity'][0]).to.include('in stock');",
+                  "    pm.expect(errors['items.1.quantity'][0]).to.include('Only 0 unit(s)');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"customer_name\": \"Ravi Kumar\",\n    \"customer_email\": \"{{customer_email}}\",\n    \"items\": [\n        { \"product_id\": 10, \"quantity\": 50 },\n        { \"product_id\": 11, \"quantity\": 1 }\n    ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders"]
+            },
+            "description": "Product 10 (Biscuits) has only a few units and product 11 (Soft Drink) is out of stock. Nothing is saved."
+          },
+          "response": [
+            {
+              "name": "422 Insufficient stock",
+              "originalRequest": {
+                "method": "POST",
+                "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"customer_name\": \"Ravi Kumar\",\n    \"customer_email\": \"ravi@example.com\",\n    \"items\": [\n        { \"product_id\": 10, \"quantity\": 50 },\n        { \"product_id\": 11, \"quantity\": 1 }\n    ]\n}",
+                  "options": { "raw": { "language": "json" } }
+                },
+                "url": { "raw": "{{base_url}}/api/orders", "host": ["{{base_url}}"], "path": ["api", "orders"] }
+              },
+              "status": "Unprocessable Content",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "body": "{\n    \"message\": \"Only 3 unit(s) of Biscuits Family Pack (PRD-00010) are in stock. (and 1 more error)\",\n    \"errors\": {\n        \"items.0.quantity\": [\"Only 3 unit(s) of Biscuits Family Pack (PRD-00010) are in stock.\"],\n        \"items.1.quantity\": [\"Only 0 unit(s) of Soft Drink 2L (PRD-00011) are in stock.\"]\n    }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Create order - same product twice (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 422', function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "",
+                  "pm.test('Duplicate product is rejected', function () {",
+                  "    pm.expect(pm.response.json().errors['items.0.product_id'][0]).to.include('more than once');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"customer_name\": \"Ravi Kumar\",\n    \"customer_email\": \"{{customer_email}}\",\n    \"items\": [\n        { \"product_id\": 1, \"quantity\": 1 },\n        { \"product_id\": 1, \"quantity\": 1 }\n    ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders"]
+            },
+            "description": "Each product may appear only once per order; combine the quantities into one line."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Customers",
+      "item": [
+        {
+          "name": "Customer order history (by email)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const json = pm.response.json();",
+                  "",
+                  "pm.test('Has customer, summary, orders and pagination', function () {",
+                  "    pm.expect(json.customer.email).to.eql(pm.collectionVariables.get('customer_email'));",
+                  "    pm.expect(json.summary).to.include.keys('total_orders', 'total_units', 'total_tax', 'total_spent', 'first_order_at', 'last_order_at');",
+                  "    pm.expect(json.data).to.be.an('array');",
+                  "    pm.expect(json.meta).to.include.keys('current_page', 'last_page', 'total');",
+                  "});",
+                  "",
+                  "pm.test('Includes the order created earlier', function () {",
+                  "    const orderId = Number(pm.collectionVariables.get('order_id'));",
+                  "    if (orderId) {",
+                  "        pm.expect(json.data.map(o => o.id)).to.include(orderId);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/customers/{{customer_email}}/history?per_page=10&page=1",
+              "host": ["{{base_url}}"],
+              "path": ["api", "customers", "{{customer_email}}", "history"],
+              "query": [
+                { "key": "per_page", "value": "10", "description": "1-50, default 10" },
+                { "key": "page", "value": "1" }
+              ]
+            },
+            "description": "The customer (looked up by email, case-insensitive), a summary across all their orders, and their orders newest first, paginated."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [{ "key": "Accept", "value": "application/json" }],
+                "url": {
+                  "raw": "{{base_url}}/api/customers/ravi@example.com/history?per_page=2",
+                  "host": ["{{base_url}}"],
+                  "path": ["api", "customers", "ravi@example.com", "history"],
+                  "query": [{ "key": "per_page", "value": "2" }]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "body": "{\n    \"data\": [\n        { \"id\": 3, \"status\": \"pending\", \"customer\": { \"id\": 21, \"name\": \"Ravi Kumar\", \"email\": \"ravi@example.com\" }, \"items\": [ { \"product_id\": 6, \"product_code\": \"PRD-00006\", \"product_name\": \"Instant Coffee 200g\", \"quantity\": 1, \"unit_price\": 540, \"tax_percentage\": 18, \"tax_amount\": 97.2, \"line_total\": 637.2 } ], \"subtotal\": 540, \"tax_amount\": 97.2, \"grand_total\": 637.2, \"created_at\": \"2026-12-24T00:53:29+00:00\" }\n    ],\n    \"links\": { \"first\": \"...?per_page=2&page=1\", \"last\": \"...?per_page=2&page=2\", \"prev\": null, \"next\": \"...?per_page=2&page=2\" },\n    \"meta\": { \"current_page\": 1, \"last_page\": 2, \"per_page\": 2, \"total\": 3 },\n    \"customer\": { \"id\": 21, \"name\": \"Ravi Kumar\", \"email\": \"ravi@example.com\", \"customer_since\": \"2026-12-24T00:53:29+00:00\" },\n    \"summary\": { \"total_orders\": 3, \"total_units\": 11, \"total_subtotal\": 2372, \"total_tax\": 227.02, \"total_spent\": 2599.02, \"first_order_at\": \"2026-12-24T00:53:29+00:00\", \"last_order_at\": \"2026-12-24T00:53:29+00:00\" }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Customer order history - unknown email (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test('Friendly message', function () {",
+                  "    pm.expect(pm.response.json().message).to.eql('Customer not found.');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/customers/nobody@example.com/history",
+              "host": ["{{base_url}}"],
+              "path": ["api", "customers", "nobody@example.com", "history"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Products",
+      "item": [
+        {
+          "name": "List products",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const json = pm.response.json();",
+                  "",
+                  "pm.test('Paginated list of products', function () {",
+                  "    pm.expect(json.data).to.be.an('array').that.is.not.empty;",
+                  "    pm.expect(json.data[0]).to.include.keys('id', 'code', 'name', 'price', 'tax_percentage', 'stock_on_hand', 'stock_status');",
+                  "    pm.expect(json.meta.per_page).to.eql(15);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/products?per_page=15&page=1",
+              "host": ["{{base_url}}"],
+              "path": ["api", "products"],
+              "query": [
+                { "key": "per_page", "value": "15", "description": "1-100, default 15" },
+                { "key": "page", "value": "1" }
+              ]
+            },
+            "description": "All products sorted by name, paginated. `stock_status` is `in_stock`, `low_stock` or `out_of_stock`."
+          },
+          "response": []
+        },
+        {
+          "name": "Search products",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Every result matches the search', function () {",
+                  "    pm.response.json().data.forEach(function (p) {",
+                  "        pm.expect((p.name + ' ' + p.code).toLowerCase()).to.include('rice');",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/products?search=rice",
+              "host": ["{{base_url}}"],
+              "path": ["api", "products"],
+              "query": [{ "key": "search", "value": "rice", "description": "Matches product name or code" }]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Low stock products",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const json = pm.response.json();",
+                  "",
+                  "pm.test('All products are at or below the threshold, lowest first', function () {",
+                  "    let previous = -1;",
+                  "    json.data.forEach(function (p) {",
+                  "        pm.expect(p.stock_on_hand).to.be.at.most(json.threshold);",
+                  "        pm.expect(p.stock_on_hand).to.be.at.least(previous);",
+                  "        previous = p.stock_on_hand;",
+                  "    });",
+                  "    pm.expect(json.count).to.eql(json.data.length);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/products/low-stock",
+              "host": ["{{base_url}}"],
+              "path": ["api", "products", "low-stock"]
+            },
+            "description": "Products with stock at or below LOW_STOCK_THRESHOLD from .env (default 5), out-of-stock ones included, lowest stock first."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [{ "key": "Accept", "value": "application/json" }],
+                "url": { "raw": "{{base_url}}/api/products/low-stock", "host": ["{{base_url}}"], "path": ["api", "products", "low-stock"] }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "body": "{\n    \"data\": [\n        { \"id\": 11, \"code\": \"PRD-00011\", \"name\": \"Soft Drink 2L\", \"price\": 95, \"tax_percentage\": 28, \"stock_on_hand\": 0, \"stock_status\": \"out_of_stock\" },\n        { \"id\": 10, \"code\": \"PRD-00010\", \"name\": \"Biscuits Family Pack\", \"price\": 60, \"tax_percentage\": 18, \"stock_on_hand\": 3, \"stock_status\": \"low_stock\" },\n        { \"id\": 9, \"code\": \"PRD-00009\", \"name\": \"Detergent Powder 1kg\", \"price\": 135, \"tax_percentage\": 18, \"stock_on_hand\": 4, \"stock_status\": \"low_stock\" }\n    ],\n    \"threshold\": 5,\n    \"count\": 3,\n    \"out_of_stock_count\": 1\n}"
+            }
+          ]
+        },
+        {
+          "name": "Low stock products - custom threshold",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Threshold from the query string is used', function () {",
+                  "    pm.expect(pm.response.json().threshold).to.eql(30);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{base_url}}/api/products/low-stock?threshold=30",
+              "host": ["{{base_url}}"],
+              "path": ["api", "products", "low-stock"],
+              "query": [{ "key": "threshold", "value": "30", "description": "Overrides LOW_STOCK_THRESHOLD for this request (0 or more)" }]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
